@@ -266,13 +266,31 @@ Use bash to find files: find src -name "*.ts" -type f`,
             return { content: [{ type: "text", text: `action: symbols\n${qLine}${payload}` }], details: symbols };
           }
           case "diagnostics": {
-            const result = await abortable(manager.touchFileAndWait(file!, diagnosticsWaitMsForFile(file!)), signal);
+            const MAX_RETRIES = 1;
+            const RETRY_DELAY_MS = 30000;
+            let retries = 0;
+            let result;
+
+            while (retries <= MAX_RETRIES) {
+              result = await abortable(manager.touchFileAndWait(file!, diagnosticsWaitMsForFile(file!)), signal);
+
+              if (result.receivedResponse || (result as any).unsupported) break;
+
+              if (retries < MAX_RETRIES && onUpdate) {
+                onUpdate({ content: [{ type: "text", text: `⏳ LSP server timed out. Waiting ${RETRY_DELAY_MS / 1000}s for warm-up, then retrying...` }] });
+                await new Promise(r => setTimeout(r, RETRY_DELAY_MS));
+              }
+              retries++;
+            }
+
             const filtered = filterDiagnosticsBySeverity(result.diagnostics, sevFilter);
             const payload = (result as any).unsupported
               ? `Unsupported: ${(result as any).error || "No LSP for this file."}`
               : !result.receivedResponse
-                ? "Timeout: LSP server did not respond. Try again."
-                : filtered.length ? filtered.map(formatDiagnostic).join("\n") : "No diagnostics.";
+                ? "Timeout: LSP server did not respond even after retry. The server may not be installed or may have failed to start."
+                : retries > 0
+                  ? `Success (after ${retries} retry): ${filtered.length ? filtered.map(formatDiagnostic).join("\n") : "No diagnostics."}`
+                  : filtered.length ? filtered.map(formatDiagnostic).join("\n") : "No diagnostics.";
             return { content: [{ type: "text", text: `action: diagnostics\n${sevLine}${payload}` }], details: { ...result, diagnostics: filtered } };
           }
           case "workspace-diagnostics": {
