@@ -610,35 +610,90 @@ export class LSPManager {
     return clients;
   }
 
-  private resolve(fp: string) {
-    const abs = path.isAbsolute(fp) ? fp : path.resolve(this.cwd, fp);
-    return normalizeFsPath(abs);
-  }
-  private langId(fp: string) { return LANGUAGE_IDS[path.extname(fp)] || "plaintext"; }
-  private readFile(fp: string): string | null { try { return fs.readFileSync(fp, "utf-8"); } catch { return null; } }
-
-  private explainNoLsp(absPath: string): string {
+  /**
+   * Returns a human-readable explanation of why no LSP is available for a given file path.
+   * Useful for startup health checks. Returns undefined if a server is available or running.
+   */
+  explainNoLsp(absPath: string): string | undefined {
     const ext = path.extname(absPath);
+
+    // Check if any client is already running for this extension
+    for (const config of LSP_SERVERS) {
+      if (!config.extensions.some(e => e === ext)) continue;
+      const root = config.findRoot(absPath, this.cwd);
+      if (!root) continue;
+      const k = this.key(config.id, root);
+      const existing = this.clients.get(k);
+      if (existing) return undefined;
+    }
+
+    // Check for known issues using the same logic as explainNoLsp
+    if (ext === ".ts" || ext === ".tsx" || ext === ".js" || ext === ".jsx") {
+      const cmd = which("typescript-language-server");
+      if (!cmd) return "typescript-language-server not found. Install with: npm install -g typescript-language-server";
+
+      const root = findRoot(absPath, this.cwd, ["package.json", "tsconfig.json", "jsconfig.json"]);
+      if (!root) return "No TypeScript project root detected (looked for package.json, tsconfig.json, jsconfig.json under cwd)";
+
+      const k = this.key("typescript", root);
+      if (this.broken.has(k)) return `TypeScript LSP failed to initialize for root: ${root}`;
+    }
+
+    if (ext === ".py" || ext === ".pyi") {
+      const cmd = which("pyright-langserver");
+      if (!cmd) return "pyright-langserver not found. Install with: pip install pyright-langserver or pip3 install pyright-langserver";
+
+      const root = findRoot(absPath, this.cwd, ["pyproject.toml", "setup.py", "requirements.txt", "pyrightconfig.json"]);
+      if (!root) return "No Python project root detected (looked for pyproject.toml, setup.py, requirements.txt under cwd)";
+
+      const k = this.key("pyright", root);
+      if (this.broken.has(k)) return `Python LSP failed to initialize for root: ${root}`;
+    }
+
+    if (ext === ".dart") {
+      const dart = which("dart");
+      if (!dart) return "dart binary not found. Install Flutter/Dart SDK (https://dart.dev/get-dart)";
+
+      const root = findRoot(absPath, this.cwd, ["pubspec.yaml", "analysis_options.yaml"]);
+      if (!root) return "No Dart project root detected (looked for pubspec.yaml, analysis_options.yaml under cwd)";
+
+      const k = this.key("dart", root);
+      if (this.broken.has(k)) return `Dart LSP failed to initialize for root: ${root}`;
+    }
+
+    if (ext === ".go") {
+      const cmd = which("gopls");
+      if (!cmd) return "gopls not found. Install with: go install golang.org/x/tools/gopls@latest";
+
+      const root = findRoot(absPath, this.cwd, ["go.mod"]);
+      if (!root) return "No Go project root detected (looked for go.mod under cwd)";
+
+      const k = this.key("gopls", root);
+      if (this.broken.has(k)) return `Go LSP failed to initialize for root: ${root}`;
+    }
+
+    if (ext === ".rs") {
+      const cmd = which("rust-analyzer");
+      if (!cmd) return "rust-analyzer not found. Install with: cargo install rust-analyzer";
+
+      const root = findRoot(absPath, this.cwd, ["Cargo.toml"]);
+      if (!root) return "No Rust project root detected (looked for Cargo.toml under cwd)";
+
+      const k = this.key("rust-analyzer", root);
+      if (this.broken.has(k)) return `Rust LSP failed to initialize for root: ${root}`;
+    }
 
     if (ext === ".kt" || ext === ".kts") {
       const root = findRootKotlin(absPath, this.cwd);
       if (!root) return `No Kotlin project root detected (looked for settings.gradle(.kts), build.gradle(.kts), gradlew, pom.xml under cwd)`;
 
       const hasJetbrains = !!(which("kotlin-lsp") || which("kotlin-lsp.sh") || which("kotlin-lsp.cmd") || process.env.PI_LSP_KOTLIN_LSP_PATH);
-      const hasKls = !!which("kotlin-language-server");
-
-      if (!hasJetbrains && !hasKls) {
+      if (!hasJetbrains && !which("kotlin-language-server")) {
         return "No Kotlin LSP binary found. Install Kotlin/kotlin-lsp (recommended) or org.javacs/kotlin-language-server.";
       }
 
       const k = this.key("kotlin", root);
       if (this.broken.has(k)) return `Kotlin LSP failed to initialize for root: ${root}`;
-
-      if (!hasJetbrains && hasKls) {
-        return "Kotlin LSP is running via kotlin-language-server, but that server often does not produce diagnostics for Gradle/Android projects. Prefer Kotlin/kotlin-lsp.";
-      }
-
-      return `Kotlin LSP unavailable for root: ${root}`;
     }
 
     if (ext === ".swift") {
@@ -647,11 +702,19 @@ export class LSPManager {
       if (!which("sourcekit-lsp") && !which("xcrun")) return "sourcekit-lsp not found (and xcrun missing)";
       const k = this.key("swift", root);
       if (this.broken.has(k)) return `sourcekit-lsp failed to initialize for root: ${root}`;
-      return `Swift LSP unavailable for root: ${root}`;
     }
 
-    return `No LSP for ${ext}`;
+    return undefined;
   }
+
+  private resolve(fp: string) {
+    const abs = path.isAbsolute(fp) ? fp : path.resolve(this.cwd, fp);
+    return normalizeFsPath(abs);
+  }
+  private langId(fp: string) { return LANGUAGE_IDS[path.extname(fp)] || "plaintext"; }
+  private readFile(fp: string): string | null { try { return fs.readFileSync(fp, "utf-8"); } catch { return null; } }
+
+  // explainNoLsp moved to public method above for health check integration
 
   private toPos(line: number, col: number) { return { line: Math.max(0, line - 1), character: Math.max(0, col - 1) }; }
 
