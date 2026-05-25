@@ -1,10 +1,22 @@
 # pi-extensions
 
+> **Fork by [e4779](https://github.com/e4779)** — это форк оригинального [`prateekmedia/pi-hooks`](https://github.com/prateekmedia/pi-hooks) с улучшениями LSP интеграции:
+> 
+> - **Детальные сообщения об ошибках** — вместо `No LSP for .tsx` теперь `typescript-language-server not found. Install with: npm install -g typescript-language-server`
+> - **Авто-ретрай при таймауте** — при первом вызове LSP после старта сервер автоматически ждёт 30s и повторяет запрос
+> - **Startup health check** — при старте сессии проверяется доступность LSP серверов и показывается warning если сервер не найден
+
 Minimal reference extensions for [`pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent).
 
 ## Quick Setup
 
 Install the package:
+```bash
+pi install github:e4779/pi-hooks
+pi config  # enable/disable extensions
+```
+
+**From original repo:**
 ```bash
 pi install npm:pi-hooks
 pi config  # enable/disable extensions
@@ -13,6 +25,11 @@ pi config  # enable/disable extensions
 Dependencies are installed automatically during `pi install`.
 
 To pull updates later:
+```bash
+pi update git:github.com/e4779/pi-hooks
+```
+
+**Original repo:**
 ```bash
 pi update git:github.com/prateekmedia/pi-hooks
 ```
