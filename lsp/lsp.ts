@@ -435,11 +435,18 @@ export default function (pi: ExtensionAPI) {
     for (const [marker, ext] of Object.entries(WARMUP_MAP)) {
       if (fs.existsSync(path.join(ctx.cwd, marker))) {
         setActivity("loading");
-        manager.getClientsForFile(path.join(ctx.cwd, `dummy${ext}`))
+        const dummyPath = path.join(ctx.cwd, `dummy${ext}`);
+        manager.getClientsForFile(dummyPath)
           .then((clients) => {
             if (clients.length > 0) {
               const cfg = LSP_SERVERS.find((s) => s.extensions.includes(ext));
               if (cfg) activeClients.add(cfg.id);
+            } else {
+              // Health check: server not available, show notification
+              const reason = manager.explainNoLsp(dummyPath);
+              if (reason && ctx.hasUI) {
+                ctx.ui.notify(reason, "warning");
+              }
             }
           })
           .catch(() => {})
